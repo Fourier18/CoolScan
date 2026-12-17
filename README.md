@@ -64,6 +64,25 @@ peak readings CPU 63 °C, SSD 74 °C, chipset 72 °C, GPU 55 °C. The guard neve
   then signs the exe. Free, and enough to remove the "unknown publisher" label locally.
   It is not a substitute for a real certificate anywhere else.
 
+## Testing it
+
+A separate app, Test Bench, drives CoolScan through switches that leave the user's own pass alone:
+
+- `/plan <file>` writes the full step plan without scanning.
+- `/run` starts a windowless test run. The exit code is 0 clean, 2 detections, 3 heat stop, 4 stopped, 1 errors, 5 no temperature feed.
+  - `/only <file>` limits the run to the steps that cover the listed paths.
+  - `/state`, `/log` and `/report` send its files elsewhere.
+  - `/limit <C>` sets the stop limit.
+  - `/feed <name>` reads a simulated sensor feed instead of HWiNFO's.
+- `/feedcheck` runs only the HWiNFO feed repair.
+
+The bench checks:
+
+- coverage, file by file, against the plan;
+- that Defender's own event log confirms every finished step;
+- that planted antivirus test files are found;
+- the heat guard, with simulated temperatures: the 90 °C stop, the 101 °C CPU limit, the cool-down wait, feed loss and resume.
+
 ## Things worth noting if you borrow the idea
 
 - Only the Defender CLI, HWiNFO's shared memory and standard Windows APIs are used;

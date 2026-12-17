@@ -30,7 +30,7 @@ namespace CoolScan
     // ---------------------------------------------------------------- HWiNFO reader
     static class Hwinfo
     {
-        const string MapName = "Global\\HWiNFO_SENS_SM2";
+        public static string MapName = "Global\\HWiNFO_SENS_SM2"; // /feed <name> points this at the test bench's sensor simulator
         const uint Signature = 0x53695748; // "HWiS"
 
         public class Reading
@@ -375,8 +375,8 @@ namespace CoolScan
     class MainForm : Form
     {
         static readonly string AppDir = AppDomain.CurrentDomain.BaseDirectory;
-        static readonly string LogFile = Path.Combine(AppDir, "coolscan-log.txt");
-        static readonly string StateFile = Path.Combine(AppDir, "coolscan-state.txt");
+        static string LogFile { get { return Opt.Log ?? Path.Combine(AppDir, "coolscan-log.txt"); } }      // /log <file>   (test runs keep their own log)
+        static string StateFile { get { return Opt.State ?? Path.Combine(AppDir, "coolscan-state.txt"); } } // /state <file> (test runs never touch the real pass)
         const string HwinfoExe = @"C:\Program Files\HWiNFO64\HWiNFO64.EXE";
         const int CooldownMargin = 10; // wait for temps to fall this far below the limit between folders
 
@@ -425,7 +425,12 @@ namespace CoolScan
             tray.Icon = Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); tray.Text = "CoolScan"; tray.Visible = true;
 
             poll.Interval = 5000; poll.Tick += delegate { Poll(); }; poll.Start();
-            Shown += delegate { LoadState(); FillList(); FindLastReport(); EnsureHwinfo(false); Poll(); };
+            Shown += delegate
+            {
+                LoadState(); FillList(); FindLastReport();
+                if (Opt.Run || Opt.FeedCheck) { StartTestMode(); return; }
+                EnsureHwinfo(false); Poll();
+            };
             FormClosing += delegate(object s, FormClosingEventArgs e)
             {
                 if (running && MessageBox.Show("A scan chain is running. Stop it and exit?", "CoolScan", MessageBoxButtons.YesNo) == DialogResult.No) { e.Cancel = true; return; }
@@ -573,6 +578,43 @@ namespace CoolScan
             catch (Exception e) { MessageBox.Show("Could not open the report: " + e.Message, "CoolScan"); }
         }
 
+        // ------------------------------------------------------------ test bench modes
+        // /plan <file>: write every step of a full pass (one line each) and exit. Read-only.
+        public void DumpPlan(string file)
+        {
+            stats = new ChainStats();
+            FillList(); bootPending = true;
+            List<string> lines = new List<string>();
+            foreach (Item it in allItems)
+            {
+                lines.Add("ITEM\t" + it.Kind + "\t" + it.Key + "\t" + it.Path);
+                foreach (Stage sg in BuildStages(it)) lines.Add("STAGE\t" + sg.ItemKey + "\t" + sg.Key + "\t" + sg.Args);
+            }
+            foreach (string l in linkNotes) lines.Add("LINK\t" + l);
+            foreach (string l in stats.Links) lines.Add("INNERLINK\t" + l);
+            File.WriteAllLines(file, lines.ToArray(), Encoding.UTF8);
+        }
+
+        // /run and /feedcheck: no questions asked; the result is the exit code (and /report).
+        void StartTestMode()
+        {
+            if (Opt.Limit >= 50 && Opt.Limit <= 110) limitBox.Value = Opt.Limit;
+            for (int i = 0; i < list.Items.Count; i++)
+            {
+                Item it = (Item)list.Items[i];
+                list.SetItemChecked(i, it.Kind != "quick" || (Opt.Only != null && Opt.Only.Contains("[quick scan]")));
+            }
+            Thread t = new Thread(delegate()
+            {
+                if (Interlocked.Exchange(ref feedBusy, 1) == 0) { try { HwinfoFeedWorker(true); } finally { Interlocked.Exchange(ref feedBusy, 0); } }
+                bool ok = Hwinfo.Read((double)90).Ok;
+                if (Opt.FeedCheck) { Log("feed check: " + (ok ? "feed present" : "feed missing")); tray.Visible = false; Environment.Exit(ok ? 0 : 1); }
+                if (!ok) { Log("test run: no temperature feed, not starting"); tray.Visible = false; Environment.Exit(5); }
+                Invoke((MethodInvoker)delegate { Poll(); Start(); });
+            }) { IsBackground = true };
+            t.Start();
+        }
+
         // ------------------------------------------------------------ HWiNFO
         const string HwinfoIni = @"C:\Program Files\HWiNFO64\HWiNFO64.INI";
         int feedBusy;                 // 1 while a start/repair is running, so two never overlap
@@ -636,8 +678,9 @@ namespace CoolScan
         // not there, close HWiNFO, write SensorsSM=1 into its INI, start it again, and wait for the feed. No clicks.
         void HwinfoFeedWorker(bool force)
         {
-            if (!File.Exists(HwinfoExe)) { Log("HWiNFO not found at " + HwinfoExe); return; }
             if (Hwinfo.Read((double)90).Ok) { if (force) Log("HWiNFO is running and its sensor feed is on."); return; }
+            if (Opt.Feed != null) { Log("test feed " + Opt.Feed + " is missing; not touching the real HWiNFO."); return; }
+            if (!File.Exists(HwinfoExe)) { Log("HWiNFO not found at " + HwinfoExe); return; }
             bool running0 = Process.GetProcessesByName("HWiNFO64").Length > 0;
             if (!running0)
             {
@@ -839,10 +882,11 @@ namespace CoolScan
             foreach (Item it in items)
             {
                 if (stopRequested) break;
+                if (Opt.Only != null && !Opt.ItemMayCover(it)) continue; // test run: skip parts that hold none of the targets
                 SetStatus("Preparing " + it.Text + " ...");
                 List<Stage> part = BuildStages(it);
                 List<string> keys = new List<string>();
-                foreach (Stage s0 in part) { keys.Add(s0.Key); if (!IsDone(s0.Key)) stages.Add(s0); }
+                foreach (Stage s0 in part) { keys.Add(s0.Key); if (!IsDone(s0.Key) && (Opt.Only == null || Opt.StageCovers(s0.Key))) stages.Add(s0); }
                 groupKeys[it.Key] = keys;
                 if (keys.Count == 0) MarkDone(it.Key); // nothing to scan in it (e.g. no files in a drive root)
             }
@@ -944,6 +988,7 @@ namespace CoolScan
             try
             {
                 reportText = ReportBuilder.Build(stats, dets, detFailed);
+                if (Opt.Run) { Finish(endReason, finished, dets.Count, heatTripped, reportText, ""); return; } // test run: report goes only where the bench asked
                 Directory.CreateDirectory(ReportDir);
                 reportPath = Path.Combine(ReportDir, "coolscan-report-" + stats.Started.ToString("yyyy-MM-dd-HHmm") + ".txt");
                 File.WriteAllText(reportPath, reportText, Encoding.UTF8);
@@ -988,6 +1033,16 @@ namespace CoolScan
 
         void Finish(string reason, int done, int detections, bool hot, string reportText, string reportPath)
         {
+            if (Opt.Run)
+            {
+                // Test-bench run: no windows, no sounds. Report copy + exit code are the result.
+                try { if (Opt.Report != null && reportText.Length > 0) File.WriteAllText(Opt.Report, reportText, Encoding.UTF8); } catch { }
+                int code = hot ? 3 : stopRequested ? 4 : detections > 0 ? 2 : 0;
+                if (code == 0 && stats != null) foreach (FolderResult f in stats.Folders) if (f.Outcome.StartsWith("error")) { code = 1; break; }
+                Log("test run finished, exit code " + code);
+                tray.Visible = false;
+                Environment.Exit(code);
+            }
             BeginInvoke((MethodInvoker)delegate
             {
                 if (reportPath.Length > 0) { lastReportPath = reportPath; reportBtn.Enabled = true; }
@@ -1006,13 +1061,58 @@ namespace CoolScan
         }
     }
 
+    // Command-line switches used by the test bench. Normal use passes none of them.
+    static class Opt
+    {
+        public static string Plan, Report, State, Log, Feed;
+        public static HashSet<string> Only;  // /only <file>: one target path per line; only steps covering them run
+        public static bool Run, FeedCheck;
+        public static int Limit;
+        public static void Parse(string[] a)
+        {
+            for (int i = 0; i < a.Length; i++)
+            {
+                string k = a[i].ToLowerInvariant(); string v = i + 1 < a.Length ? a[i + 1] : null;
+                if (k == "/plan") { Plan = v; i++; }
+                else if (k == "/report") { Report = v; i++; }
+                else if (k == "/state") { State = v; i++; }
+                else if (k == "/log") { Log = v; i++; }
+                else if (k == "/feed") { Feed = v; i++; }
+                else if (k == "/limit") { int.TryParse(v, out Limit); i++; }
+                else if (k == "/only") { Only = new HashSet<string>(StringComparer.OrdinalIgnoreCase); foreach (string l in File.ReadAllLines(v)) if (l.Trim().Length > 0) Only.Add(l.Trim().TrimEnd('\\')); i++; }
+                else if (k == "/run") Run = true;
+                else if (k == "/feedcheck") FeedCheck = true;
+            }
+        }
+        static bool Under(string target, string folder) { return target.StartsWith(folder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase); }
+        public static bool StageCovers(string key)
+        {
+            if (Only.Contains(key.TrimEnd('\\'))) return true;
+            foreach (string t in Only) if (Under(t, key)) return true;
+            return false;
+        }
+        public static bool ItemMayCover(Item it)
+        {
+            if (it.Kind == "quick") return Only.Contains("[quick scan]");
+            foreach (string t in Only)
+            {
+                if (it.Kind == "rootfiles") { string d = Path.GetDirectoryName(t); if (d != null && d.TrimEnd('\\').Equals(it.Path.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return true; }
+                else if (t.Equals(it.Path.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase) || Under(t, it.Path)) return true;
+            }
+            return false;
+        }
+    }
+
     static class Program
     {
         [STAThread]
-        static void Main()
+        static void Main(string[] args)
         {
+            Opt.Parse(args);
+            if (Opt.Feed != null) Hwinfo.MapName = Opt.Feed;
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            if (Opt.Plan != null) { try { new MainForm().DumpPlan(Opt.Plan); } catch (Exception e) { File.WriteAllText(Opt.Plan + ".error.txt", e.ToString()); Environment.Exit(1); } Environment.Exit(0); }
             Application.Run(new MainForm());
         }
     }
