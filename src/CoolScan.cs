@@ -207,8 +207,8 @@ namespace CoolScan
             if (!File.Exists(HwinfoExe)) { Log("HWiNFO not found at " + HwinfoExe); return; }
             try
             {
-                Process.Start(new ProcessStartInfo(HwinfoExe, "-sensors") { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(HwinfoExe) });
-                Log("Started HWiNFO (sensors). Temperatures should appear within ~10 seconds.");
+                Process.Start(new ProcessStartInfo(HwinfoExe) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(HwinfoExe) });
+                Log("Started HWiNFO. In its start dialog click Start (Sensors-only, or None and then open Sensors from the toolbar); the guard comes online once the Sensors window is open and Shared Memory Support is on.");
             }
             catch (Exception e) { Log("Could not start HWiNFO: " + e.Message); }
         }
