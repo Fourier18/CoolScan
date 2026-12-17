@@ -61,7 +61,7 @@ $sw = [Diagnostics.Stopwatch]::StartNew()
 $r = [Cov]::Run([string[]]$roots, [string[]]$keys, $planTime, 40)
 Complete-Step list passed ("{0:N0} files in {1:N0} folders, listed in {2:N0} s." -f $r.Files, $r.Dirs, $sw.Elapsed.TotalSeconds)
 Add-Evidence list 'Listing' kv ([ordered]@{ 'Files' = '{0:N0}' -f $r.Files; 'Folders' = '{0:N0}' -f $r.Dirs; 'Links inside folders (recorded, not followed)' = '{0:N0}' -f $r.InnerLinks; 'Folders unreadable even as admin' = $r.Unreadable })
-if ($r.UnreadableSample.Count) { Add-Evidence list 'Unreadable folders (Windows-protected; Defender reads these with its own rights)' lines $r.UnreadableSample }
+if ($r.UnreadableSample.Count) { Add-Evidence list 'Folders the bench could not open (locked to the system or another program; Defender reads them with its own rights)' lines $r.UnreadableSample }
 
 Start-Step match
 Add-Evidence match 'Result' kv ([ordered]@{
@@ -81,6 +81,6 @@ $ok = ($r.Uncovered -eq 0 -and $r.Multi -eq 0)
 Complete-Step match ($(if ($ok) { 'passed' } else { 'failed' })) ("{0:N0} of {1:N0} files sit in exactly one step." -f $r.Covered, $r.Files)
 
 Start-Step verdict
-if ($ok) { Set-Verdict passed ("Every file on " + ($roots -join ', ') + " falls inside exactly one CoolScan step. " + $(if ($r.Unreadable) { "$($r.Unreadable) Windows-protected folders could not be listed by the bench; Defender scans those with its own rights." } else { '' })) }
+if ($ok) { Set-Verdict passed ("Every file on " + ($roots -join ', ') + " falls inside exactly one CoolScan step. " + $(if ($r.Unreadable) { "$($r.Unreadable) folders were locked against the bench (system or another program); Defender scans those with its own rights." } else { '' })) }
 else { Set-Verdict failed ("{0:N0} files are outside every step and {1:N0} are inside more than one. See the evidence for where." -f $r.Uncovered, $r.Multi) }
 Complete-Step verdict ($(if ($ok) { 'passed' } else { 'failed' }))
