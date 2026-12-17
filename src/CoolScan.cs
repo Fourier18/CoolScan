@@ -40,9 +40,14 @@ namespace CoolScan
             public double MaxC;
             public string MaxLabel = "";
             public int Sensors;
+            public double WorstOver = double.MinValue; // how far the worst sensor is above its own cutoff
+            public double WorstC; public string WorstLabel = "";
         }
 
-        public static Reading Read()
+        // CPU cores/package stop at 101 C (the chip throttles itself at ~100, so this only fires if that fails);
+        // every other temperature sensor (drive, chipset, GPU) stops at the user-set limit (default 90).
+        public const double CpuLimit = 101;
+        public static Reading Read(double otherLimit)
         {
             Reading r = new Reading();
             try
@@ -70,6 +75,9 @@ namespace CoolScan
                         if (val <= 0 || val > 150) continue;
                         r.Sensors++;
                         if (val > r.MaxC) { r.MaxC = val; r.MaxLabel = label; }
+                        bool cpu = l.StartsWith("core ") || l.StartsWith("cpu");
+                        double over = val - (cpu ? CpuLimit : otherLimit);
+                        if (over > r.WorstOver) { r.WorstOver = over; r.WorstC = val; r.WorstLabel = label; }
                     }
                     if (r.Sensors == 0) { r.Problem = "no temperature sensors found"; return r; }
                     r.Ok = true;
@@ -117,7 +125,7 @@ namespace CoolScan
 
             Label h = new Label { Text = "Folders to scan (ticked = not scanned in the last " + FreshDays + " days):", Left = 12, Top = 10, Width = 700 };
             list.Left = 12; list.Top = 32; list.Width = 716; list.Height = 190; list.CheckOnClick = true;
-            Label l1 = new Label { Text = "Stop at (deg C):", Left = 12, Top = 234, Width = 100 };
+            Label l1 = new Label { Text = "Non-CPU stop (C):", Left = 12, Top = 234, Width = 100 };
             limitBox.Left = 112; limitBox.Top = 230; limitBox.Width = 55; limitBox.Minimum = 50; limitBox.Maximum = 110; limitBox.Value = 90;
             noGuard.Text = "Run WITHOUT the temperature guard"; noGuard.Left = 190; noGuard.Top = 232; noGuard.Width = 260;
             hwBtn.Text = "Open HWiNFO"; hwBtn.Left = 470; hwBtn.Top = 228; hwBtn.Width = 120; hwBtn.Click += delegate { EnsureHwinfo(true); };
@@ -215,7 +223,7 @@ namespace CoolScan
 
         void Poll()
         {
-            Hwinfo.Reading r = Hwinfo.Read();
+            Hwinfo.Reading r = Hwinfo.Read((double)limitBox.Value);
             if (r.Ok != lastOk) Log(r.Ok ? "temperature guard online: " + r.Sensors + " sensors, hottest " + r.MaxC.ToString("0.#") + " C (" + r.MaxLabel + ")"
                                          : "temperature guard offline: " + r.Problem);
             lastOk = r.Ok;
@@ -223,11 +231,11 @@ namespace CoolScan
             {
                 lastC = r.MaxC; lastLabel = r.MaxLabel;
                 tempLbl.Text = "Hottest sensor: " + r.MaxC.ToString("0.#") + " C  (" + r.MaxLabel + ")   -   " + r.Sensors + " sensors read";
-                if (running && !noGuard.Checked && r.MaxC >= (double)limitBox.Value) hotStreak++; else hotStreak = 0;
+                if (running && !noGuard.Checked && r.WorstOver >= 0) hotStreak++; else hotStreak = 0;
                 if (hotStreak >= 2 && running && !heatTripped)
                 {
                     heatTripped = true;
-                    Log("HOT: " + r.MaxLabel + " = " + r.MaxC.ToString("0.#") + " C for two readings; cancelling scan");
+                    Log("HOT: " + r.WorstLabel + " = " + r.WorstC.ToString("0.#") + " C for two readings; cancelling scan");
                     CancelDefender();
                 }
             }

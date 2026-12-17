@@ -26,9 +26,11 @@ Everything is built from things Windows already has. The program is only the glu
 2. **Watch the heat.** Read live temperatures from
    [HWiNFO](https://www.hwinfo.com/)'s shared-memory interface (CPU package, chipset,
    SSD, GPU, ...). No driver of our own, no WMI guesswork.
-3. **Guard.** If the hottest sensor stays at or above the limit for two consecutive
-   readings, cancel the scan and stop the chain. Between folders the app also waits
-   for the machine to cool 10 °C below the limit before starting the next piece.
+3. **Guard.** If any sensor stays at or above its own limit for two consecutive
+   readings, cancel the scan and stop the chain. CPU sensors use 101 °C (the chip
+   throttles itself at about 100 °C); drive, chipset and GPU use the Stop box
+   (default 90 °C). Between folders the app also waits for the machine to cool
+   10 °C below that box value before starting the next piece.
 4. **Remember.** Folders completed in the last 30 days are un-ticked next time, so a
    long job can be finished across several sessions.
 5. **Tell the human.** A Windows notification and sound when the chain ends for any
