@@ -14,7 +14,7 @@ Microsoft Defender scan pegs the disk and CPU for hours, and the owner did not w
 to risk overheating the machine to find out whether it was clean.
 
 The ask, in plain words: *scan everything, but do it in pieces, watch the
-temperatures, and stop if it gets too hot (the owner's rule: only stop above 90 °C).*
+temperatures, and stop if it gets too hot (the owner's rules: CPU stops at 101 °C, everything else at 90 °C by default).*
 
 ## The method
 
@@ -80,8 +80,8 @@ peak readings CPU 63 °C, SSD 74 °C, chipset 72 °C, GPU 55 °C. The guard neve
 The design, the code and this README were produced in a Claude Code session on the
 laptop itself: Claude read the machine's real state (Defender status, installed
 tools, existing folders), proposed the method, built it, signed it, scanned its own
-output, and tested it. The owner made the decisions (the 90 °C rule,
-what to trust).
+output, and tested it. The owner made the decisions (the heat limits: 101 °C for the
+CPU, 90 °C default for drive/chipset/GPU; what to trust).
 
 ## License
 
