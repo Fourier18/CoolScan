@@ -33,6 +33,8 @@ Everything is built from things Windows already has. The program is only the glu
 2. **Watch the heat.** Read live temperatures from
    [HWiNFO](https://www.hwinfo.com/)'s shared-memory interface (CPU package, chipset,
    SSD, GPU, ...). No driver of our own, no WMI guesswork.
+   The free HWiNFO build switches that feed off after 12 hours; CoolScan notices, closes HWiNFO,
+   turns Shared Memory Support back on in its settings file and restarts it, with no clicks.
 3. **Guard.** If any sensor stays at or above its own limit for two consecutive
    readings, cancel the scan and stop the chain. CPU sensors use 101 °C (the chip
    throttles itself at about 100 °C); drive, chipset and GPU use the Stop box

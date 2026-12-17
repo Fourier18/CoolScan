@@ -574,26 +574,110 @@ namespace CoolScan
         }
 
         // ------------------------------------------------------------ HWiNFO
-        void EnsureHwinfo(bool force)
+        const string HwinfoIni = @"C:\Program Files\HWiNFO64\HWiNFO64.INI";
+        int feedBusy;                 // 1 while a start/repair is running, so two never overlap
+        DateTime lastFeedRepair = DateTime.MinValue;
+
+        // Pure text edit, kept separate so it can be tested on its own: make sure [Settings] has key=val.
+        public static string EnsureIniValue(string text, string key, string val)
         {
-            if (Process.GetProcessesByName("HWiNFO64").Length > 0)
+            string nl = text.Contains("\r\n") ? "\r\n" : (text.Contains("\n") ? "\n" : "\r\n");
+            List<string> lines = new List<string>(text.Replace("\r\n", "\n").Split('\n'));
+            while (lines.Count > 0 && lines[lines.Count - 1].Length == 0) lines.RemoveAt(lines.Count - 1);
+            int sec = -1, end = lines.Count;
+            for (int i = 0; i < lines.Count; i++)
             {
-                if (force) Log("HWiNFO is already running.");
-                return;
+                string t = lines[i].Trim();
+                if (t.StartsWith("[") && t.EndsWith("]"))
+                {
+                    if (sec >= 0) { end = i; break; }
+                    if (t.Equals("[Settings]", StringComparison.OrdinalIgnoreCase)) sec = i;
+                }
             }
-            if (!File.Exists(HwinfoExe)) { Log("HWiNFO not found at " + HwinfoExe); return; }
+            if (sec < 0) { lines.Insert(0, "[Settings]"); sec = 0; end = lines.Count; }
+            for (int i = sec + 1; i < end; i++)
+            {
+                string t = lines[i].TrimStart();
+                if (t.StartsWith(key + "=", StringComparison.OrdinalIgnoreCase)) { lines[i] = key + "=" + val; return string.Join(nl, lines.ToArray()) + nl; }
+            }
+            lines.Insert(end, key + "=" + val);
+            return string.Join(nl, lines.ToArray()) + nl;
+        }
+
+        // Start HWiNFO on demand through its existing elevated \HWiNFO scheduled task (no logon trigger, so it never
+        // autostarts at boot). CoolScan is already admin, so this needs no extra prompt. Falls back to starting the exe.
+        bool StartHwinfoProcess()
+        {
             try
             {
-                // On-demand start through the existing elevated \HWiNFO scheduled task (no logon trigger, so it never
-                // autostarts at boot). CoolScan is already admin, so this needs no extra prompt.
                 ProcessStartInfo psi = new ProcessStartInfo("schtasks.exe", "/run /tn HWiNFO") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
                 Process p = Process.Start(psi);
                 p.WaitForExit(10000);
-                if (p.HasExited && p.ExitCode == 0) { Log("Started HWiNFO via its elevated task; the guard comes online once its Sensors window is open and Shared Memory Support is on."); return; }
+                if (p.HasExited && p.ExitCode == 0) { Log("Started HWiNFO via its elevated task."); return true; }
                 Process.Start(new ProcessStartInfo(HwinfoExe) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(HwinfoExe) });
                 Log("HWiNFO task not available; started HWiNFO directly.");
+                return true;
             }
-            catch (Exception e) { Log("Could not start HWiNFO: " + e.Message); }
+            catch (Exception e) { Log("Could not start HWiNFO: " + e.Message); return false; }
+        }
+
+        bool WaitFeed(int seconds)
+        {
+            for (int i = 0; i < seconds; i++)
+            {
+                if (Hwinfo.Read((double)90).Ok) return true;
+                Thread.Sleep(1000);
+            }
+            return Hwinfo.Read((double)90).Ok;
+        }
+
+        // The free HWiNFO build switches Shared Memory Support off after 12 hours of run time (manual, section 11), and
+        // the setting is also lost when HWiNFO rewrites its INI. Without that feed the guard is blind. So: if the feed is
+        // not there, close HWiNFO, write SensorsSM=1 into its INI, start it again, and wait for the feed. No clicks.
+        void HwinfoFeedWorker(bool force)
+        {
+            if (!File.Exists(HwinfoExe)) { Log("HWiNFO not found at " + HwinfoExe); return; }
+            if (Hwinfo.Read((double)90).Ok) { if (force) Log("HWiNFO is running and its sensor feed is on."); return; }
+            bool running0 = Process.GetProcessesByName("HWiNFO64").Length > 0;
+            if (!running0)
+            {
+                if (!StartHwinfoProcess()) return;
+                if (WaitFeed(30)) { Log("HWiNFO sensor feed is on."); return; }
+                Log("HWiNFO started but its sensor feed did not appear (Shared Memory Support is off).");
+            }
+            else Log("HWiNFO is running but its sensor feed is off (the free build turns Shared Memory Support off after 12 hours).");
+
+            Log("Repairing: closing HWiNFO, switching Shared Memory Support on in its settings, starting it again.");
+            try
+            {
+                foreach (Process p in Process.GetProcessesByName("HWiNFO64")) { try { p.Kill(); p.WaitForExit(10000); } catch (Exception e) { Log("Could not close HWiNFO: " + e.Message); } }
+                Thread.Sleep(1500);
+                string text = File.Exists(HwinfoIni) ? File.ReadAllText(HwinfoIni) : "";
+                string bak = HwinfoIni + ".bak-coolscan";
+                if (File.Exists(HwinfoIni) && !File.Exists(bak)) File.Copy(HwinfoIni, bak);
+                File.WriteAllText(HwinfoIni, EnsureIniValue(EnsureIniValue(text, "SensorsSM", "1"), "OpenSensors", "1"));
+                Log("Set SensorsSM=1 and OpenSensors=1 in " + HwinfoIni);
+            }
+            catch (Exception e) { Log("Could not update the HWiNFO settings file: " + e.Message); return; }
+            if (!StartHwinfoProcess()) return;
+            if (WaitFeed(45)) Log("HWiNFO sensor feed restored; the temperature guard is online.");
+            else Log("Repair did not bring the sensor feed back. The guard stays offline; scans will not start unless the bypass box is ticked.");
+        }
+
+        void EnsureHwinfo(bool force)
+        {
+            if (Interlocked.Exchange(ref feedBusy, 1) == 1) { if (force) Log("HWiNFO check already in progress."); return; }
+            Thread t = new Thread(delegate() { try { HwinfoFeedWorker(force); } finally { Interlocked.Exchange(ref feedBusy, 0); } }) { IsBackground = true };
+            t.Start();
+        }
+
+        // Called from the scan chain between steps when the guard has gone blind (e.g. the 12-hour limit hit mid-run).
+        void RepairFeedBetweenSteps()
+        {
+            if ((DateTime.Now - lastFeedRepair).TotalMinutes < 10) return;
+            lastFeedRepair = DateTime.Now;
+            if (Interlocked.Exchange(ref feedBusy, 1) == 1) return;
+            try { HwinfoFeedWorker(false); Thread.Sleep(6000); } finally { Interlocked.Exchange(ref feedBusy, 0); }
         }
 
         void Poll()
@@ -667,7 +751,8 @@ namespace CoolScan
             if (items.Count == 0) { MessageBox.Show("Tick at least one part."); return; }
             if (!noGuard.Checked && !lastOk)
             {
-                MessageBox.Show("No temperature reading yet (" + "HWiNFO sensors must be running).\r\n\r\nUse 'Open HWiNFO', wait for a reading, or tick 'Run WITHOUT the temperature guard'.", "CoolScan");
+                EnsureHwinfo(true);
+                MessageBox.Show("There is no temperature reading yet, so CoolScan is switching HWiNFO's sensor feed on by itself (about 30-60 seconds; see the log below).\r\n\r\nClick Start scan again once the temperature line shows readings.", "CoolScan");
                 return;
             }
             if (!passOpen) { lock (done) { done.Clear(); } passOpen = true; passStart = DateTime.Now; SaveState(); Log("Started a new full pass."); }
@@ -770,6 +855,7 @@ namespace CoolScan
             {
                 if (stopRequested || heatTripped) break;
                 n++;
+                if (guard && !lastOk && !stopRequested) { SetStatus("Temperature feed lost - restoring it before " + sg.Label + " ..."); RepairFeedBetweenSteps(); }
                 // let the machine cool before starting the next piece
                 int waited = 0;
                 while (guard && lastOk && lastC >= limit - CooldownMargin && !stopRequested && !heatTripped)
