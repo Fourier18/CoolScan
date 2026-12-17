@@ -1,0 +1,15 @@
+# Build output, local state and logs - machine-specific, never published
+bin/
+obj/
+*.exe
+coolscan-log.txt
+coolscan-state.txt
+
+# Certificates and keys
+*.pfx
+*.cer
+*.pem
+*.key
+
+# Working devlog - kept locally, not published
+DEVLOG.md
