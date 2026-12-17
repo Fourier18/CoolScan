@@ -256,7 +256,11 @@ async function cancelRun(runId) {
   try { await api('/api/runs/' + encodeURIComponent(runId) + '/cancel', { method: 'POST' }); toast('Cancelling. The test puts back anything it changed before it stops.'); }
   catch (e) { toast(e.message); }
 }
-async function refreshRuns() { const d = await api('/api/runs'); S.runs = arr(d.runs); renderNav(); renderHistory(); }
+async function refreshRuns() {
+  const d = await api('/api/runs'); const runs = arr(d.runs);
+  if (JSON.stringify(runs) === JSON.stringify(S.runs)) return; // unchanged: keep focus and scroll
+  S.runs = runs; renderNav(); renderHistory();
+}
 async function refreshStatus() {
   try {
     const st = await api('/api/status');
