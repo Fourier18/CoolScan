@@ -20,9 +20,16 @@ temperatures, and stop if it gets too hot (the owner's rule: only stop above 90 
 
 Everything is built from things Windows already has. The program is only the glue.
 
-1. **Piecemeal.** Scan one top-level folder at a time with Defender's own command-line
-   scanner (`MpCmdRun.exe -Scan -ScanType 3 -File <folder> -DisableRemediation`).
-   `-DisableRemediation` makes the scan report-only: it never removes anything.
+1. **Piecemeal, but complete.** One "pass" reproduces what a Defender Full scan covers,
+   in small steps: (a) a Defender quick scan (running processes, memory, startup items,
+   registry), then (b) every file on every fixed drive: the files sitting directly in the
+   drive root, and every folder, system folders and the Recycle Bin included. Folders are
+   split one level down (C:\Users three levels) so a heat stop only discards a small piece.
+   File steps use Defender's own scanner
+   (`MpCmdRun.exe -Scan -ScanType 3 -File <path>`) with its normal actions, so a threat
+   is quarantined or removed as in a Full scan, and your exclusions apply. Folder links are not
+   scanned directly (Defender follows them, so that would scan the target twice); the
+   target is covered by its own folder. Defender's console output is kept and shown in the end-of-run report.
 2. **Watch the heat.** Read live temperatures from
    [HWiNFO](https://www.hwinfo.com/)'s shared-memory interface (CPU package, chipset,
    SSD, GPU, ...). No driver of our own, no WMI guesswork.
@@ -31,8 +38,9 @@ Everything is built from things Windows already has. The program is only the glu
    throttles itself at about 100 °C); drive, chipset and GPU use the Stop box
    (default 90 °C). Between folders the app also waits for the machine to cool
    10 °C below that box value before starting the next piece.
-4. **Remember.** Folders completed in the last 30 days are un-ticked next time, so a
-   long job can be finished across several sessions.
+4. **Remember.** Finished parts of the current pass are un-ticked next time, so an
+   interrupted pass resumes where it stopped. When every part is done the pass is
+   complete and the next run starts a fresh full pass with everything ticked.
 5. **Tell the human.** A Windows notification and sound when the chain ends for any
    reason. This lives inside the program itself, so it does not depend on any chat
    session still being open (an earlier, script-based version used a watcher tied to
@@ -58,18 +66,21 @@ peak readings CPU 63 °C, SSD 74 °C, chipset 72 °C, GPU 55 °C. The guard neve
 
 - Only the Defender CLI, HWiNFO's shared memory and standard Windows APIs are used;
   nothing is downloaded, and the program makes no network connections.
-- The app reports detections; it never deletes, quarantines or edits files.
+- Every step uses Defender's normal actions: a threat found is quarantined or removed per
+  your Defender settings, exactly as in a Full scan. The app itself never deletes anything.
 - Trusting your own certificate is a security-setting change. Scope it, keep the key
   non-exportable, and use it for one app.
 - HWiNFO's free version limits the shared-memory interface to 12 hours per session.
-- Files sitting directly in a drive root are not covered by per-folder scans.
+- Same limits as a Full scan: removable drives, mapped network drives and email are
+  covered only if Defender is set to (on the author's PC they are off). Files Windows
+  keeps locked (pagefile.sys and similar) show as skipped.
 
 ## Built with Claude Code
 
 The design, the code and this README were produced in a Claude Code session on the
 laptop itself: Claude read the machine's real state (Defender status, installed
 tools, existing folders), proposed the method, built it, signed it, scanned its own
-output, and tested it. The owner made the decisions (the 90 °C rule, report-only,
+output, and tested it. The owner made the decisions (the 90 °C rule,
 what to trust).
 
 ## License
