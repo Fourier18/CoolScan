@@ -138,7 +138,7 @@ namespace CoolScan
             logBox.ReadOnly = true; logBox.ScrollBars = ScrollBars.Vertical; logBox.Font = new Font("Consolas", 9f);
             Controls.AddRange(new Control[] { h, list, l1, limitBox, noGuard, hwBtn, startBtn, stopBtn, tempLbl, statusLbl, logBox });
 
-            tray.Icon = SystemIcons.Shield; tray.Text = "CoolScan"; tray.Visible = true;
+            tray.Icon = Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); tray.Text = "CoolScan"; tray.Visible = true;
 
             poll.Interval = 5000; poll.Tick += delegate { Poll(); }; poll.Start();
             Shown += delegate { LoadState(); FillList(); EnsureHwinfo(false); Poll(); };
@@ -215,8 +215,14 @@ namespace CoolScan
             if (!File.Exists(HwinfoExe)) { Log("HWiNFO not found at " + HwinfoExe); return; }
             try
             {
+                // On-demand start through the existing elevated \HWiNFO scheduled task (no logon trigger, so it never
+                // autostarts at boot). CoolScan is already admin, so this needs no extra prompt.
+                ProcessStartInfo psi = new ProcessStartInfo("schtasks.exe", "/run /tn HWiNFO") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+                Process p = Process.Start(psi);
+                p.WaitForExit(10000);
+                if (p.HasExited && p.ExitCode == 0) { Log("Started HWiNFO via its elevated task; the guard comes online once its Sensors window is open and Shared Memory Support is on."); return; }
                 Process.Start(new ProcessStartInfo(HwinfoExe) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(HwinfoExe) });
-                Log("Started HWiNFO. In its start dialog click Start (Sensors-only, or None and then open Sensors from the toolbar); the guard comes online once the Sensors window is open and Shared Memory Support is on.");
+                Log("HWiNFO task not available; started HWiNFO directly.");
             }
             catch (Exception e) { Log("Could not start HWiNFO: " + e.Message); }
         }

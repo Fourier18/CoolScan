@@ -8,6 +8,7 @@ New-Item -ItemType Directory -Force $bin | Out-Null
 
 & $csc /nologo /target:winexe /optimize+ /warn:4 `
   /win32manifest:"$root\src\app.manifest" `
+  /win32icon:"$root\src\CoolScan.ico" `
   /reference:System.Windows.Forms.dll /reference:System.Drawing.dll `
   /out:"$bin\CoolScan.exe" "$root\src\CoolScan.cs"
 if ($LASTEXITCODE -ne 0) { throw "compile failed ($LASTEXITCODE)" }
