@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <symbol id="mark" viewBox="0 0 32 32">
+    <rect width="32" height="32" rx="7" fill="#2A2F8F"/>
+    <path d="M9 7v18" stroke="#8C93F2" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="9" cy="8" r="2.6" fill="#FFFFFF"/>
+    <circle cx="9" cy="16" r="2.6" fill="#FFFFFF"/>
+    <circle cx="9" cy="24" r="3.2" fill="#3FC48A"/>
+    <path d="M15 16h4M15 8h9" stroke="#C9CCF7" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M15.5 24.2l2.6 2.4 5.4-5.8" fill="none" stroke="#3FC48A" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <use href="#mark"/>
+</svg>

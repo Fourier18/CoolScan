@@ -1,0 +1,184 @@
+{
+  "id": "coolscan",
+  "name": "CoolScan",
+  "subject": "Heat-guarded Microsoft Defender scans, run in small steps",
+  "guard": {
+    "processes": ["CoolScan"],
+    "message": "CoolScan is open. Tests that scan or change settings wait until it is closed, so they never disturb a real scan. Read-only tests can run now."
+  },
+  "groups": [
+    {
+      "id": "coverage",
+      "title": "Coverage",
+      "question": "Does the step-by-step scan really cover what a Full scan covers?",
+      "cases": [
+        {
+          "id": "A1", "title": "Plan against the disk", "duration": "5 to 15 min", "mutating": false,
+          "question": "Is every file on every fixed drive inside exactly one of CoolScan's steps?",
+          "method": "CoolScan writes out the step plan it would run. The bench then lists the disk on its own, without using CoolScan's code, and checks each file against the plan. A file outside every step is a gap; a file inside two steps is scanned twice.",
+          "trajectory": [
+            { "id": "plan", "phase": "setup", "title": "Ask CoolScan for its plan", "detail": "CoolScan.exe /plan writes every step of a full pass. Nothing is scanned." },
+            { "id": "list", "phase": "act", "title": "List the disk independently", "detail": "Every folder on each fixed drive, hidden and system ones included. Folder links are recorded, not followed, the same way Defender treats them." },
+            { "id": "match", "phase": "observe", "title": "Match every file to a step", "detail": "Each file must fall under exactly one step: its own file step or one folder step above it." },
+            { "id": "verdict", "phase": "verdict", "title": "Verdict", "detail": "Pass when no file is uncovered and none is covered twice." }
+          ]
+        },
+        {
+          "id": "A2", "title": "Execution trail", "duration": "under 1 min", "mutating": false,
+          "question": "Did Defender itself record a finished scan for every step CoolScan says it ran?",
+          "method": "Defender writes a start event (1000) naming the folder or file, and a finish (1001) or stop (1002) event with the same Scan ID. The bench joins those with CoolScan's log for the latest pass and with the plan. Defender's own record is the witness, not CoolScan's.",
+          "trajectory": [
+            { "id": "pass", "phase": "setup", "title": "Find the latest pass in CoolScan's log", "detail": "Every START and DONE line since the pass began." },
+            { "id": "events", "phase": "act", "title": "Read Defender's scan events", "detail": "Start, finish and stop events since the pass began, joined by Scan ID." },
+            { "id": "join", "phase": "observe", "title": "Join log, events and plan", "detail": "Each DONE step needs a matching start and finish event; no step may be finished in the log but stopped or missing in Defender's record." },
+            { "id": "verdict", "phase": "verdict", "title": "Verdict", "detail": "Pass when every completed step is confirmed by Defender. Progress through the full plan is shown alongside." }
+          ]
+        },
+        {
+          "id": "A3", "title": "Planted test files", "duration": "3 to 10 min", "mutating": true,
+          "question": "Does a CoolScan run actually find threats in the awkward places a Full scan reaches?",
+          "method": "The bench plants the standard harmless antivirus test file, inside zip archives, in ten hard places: directly in C:\\, deep in Users, ProgramData, Program Files, Windows, a hidden system folder, a Unicode name, a path over 260 characters, a zip inside a zip, and a folder behind a junction. CoolScan scans only the steps holding them. Windows Security will show notifications; that is expected.",
+          "touches": "Creates and removes test files; Defender quarantines what it finds.",
+          "trajectory": [
+            { "id": "pre", "phase": "setup", "title": "Check Defender is ready", "detail": "Real-time protection, archive scanning and the antivirus engine must be on." },
+            { "id": "plant", "phase": "setup", "title": "Plant the test files", "detail": "Ten zips. Any that real-time protection removes on the spot are recorded as such." },
+            { "id": "run", "phase": "act", "title": "Run CoolScan on those steps", "detail": "A test run with its own state and log; the real pass is untouched." },
+            { "id": "detect", "phase": "observe", "title": "Collect Defender's detections", "detail": "Detection events (1116) and actions (1117) since the files were planted." },
+            { "id": "clean", "phase": "observe", "title": "Remove what is left", "detail": "Leftover plants, folders and the junction are deleted." },
+            { "id": "verdict", "phase": "verdict", "title": "Verdict", "detail": "Pass when every plant is detected, and the junction target exactly once." }
+          ]
+        },
+        {
+          "id": "A4", "title": "Head to head with a real Full scan", "duration": "1 to 4 hours", "mutating": true,
+          "question": "Do CoolScan and Defender's own Full scan find exactly the same planted files?",
+          "method": "The same ten plants are scanned twice: once by CoolScan, once by Defender's built-in Full scan. The two sets of detections must match. The Full scan is what overheats this laptop, so the bench watches the real temperatures and cancels it at the same limits CoolScan uses (CPU 101 C, other sensors 90 C).",
+          "touches": "Creates and removes test files; runs a full Defender scan with a heat watch.",
+          "trajectory": [
+            { "id": "plant", "phase": "setup", "title": "Plant the test files", "detail": "The same ten plants as the planted-files case." },
+            { "id": "cool", "phase": "act", "title": "CoolScan finds them", "detail": "Test run over the steps that hold the plants." },
+            { "id": "replant", "phase": "setup", "title": "Plant them again", "detail": "CoolScan quarantined them; fresh copies go back in the same places." },
+            { "id": "full", "phase": "act", "title": "Defender's Full scan finds them", "detail": "MpCmdRun -ScanType 2, with the bench watching HWiNFO and cancelling at the heat limits." },
+            { "id": "compare", "phase": "observe", "title": "Compare the two sets", "detail": "Which plants each scan found." },
+            { "id": "clean", "phase": "observe", "title": "Remove what is left", "detail": "Leftovers deleted." },
+            { "id": "verdict", "phase": "verdict", "title": "Verdict", "detail": "Pass when both scans find the same plants. Inconclusive if the heat watch stopped the Full scan." }
+          ]
+        },
+        {
+          "id": "A5", "title": "Known differences from a Full scan", "duration": "under 1 min", "mutating": false,
+          "question": "Are the ways CoolScan differs from a Full scan the ones we expect, and only those?",
+          "method": "Some differences are by design: Windows never counts CoolScan's steps as a Full scan, so the 'last full scan' date does not move. The bench checks each expected difference against Windows' own records.",
+          "trajectory": [
+            { "id": "status", "phase": "setup", "title": "Read Defender's own scan record", "detail": "Last full scan, last quick scan, settings that affect coverage." },
+            { "id": "pass", "phase": "act", "title": "Read CoolScan's pass record", "detail": "When the current or last pass started and finished." },
+            { "id": "diff", "phase": "observe", "title": "Check each expected difference", "detail": "The full-scan date, scan type in Defender's events, exclusions honoured, removable drives." },
+            { "id": "verdict", "phase": "verdict", "title": "Verdict", "detail": "Pass when every difference is one we expect." }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "heat",
+      "title": "Heat guard",
+      "question": "Does the guard stop, wait and recover exactly when it should?",
+      "cases": [
+        {
+          "id": "B1", "title": "Feed self-repair", "duration": "about 2 min", "mutating": true,
+          "question": "When HWiNFO's sensor feed is off, does CoolScan turn it back on by itself?",
+          "method": "The bench breaks the feed exactly the way HWiNFO's free build does after 12 hours: Shared Memory Support off, HWiNFO still running. Then it starts CoolScan's feed check and watches.",
+          "touches": "Closes and restarts HWiNFO; edits its settings file (CoolScan puts it back).",
+          "trajectory": [
+            { "id": "break", "phase": "setup", "title": "Turn the feed off", "detail": "Close HWiNFO, remove SensorsSM=1 from its settings, start it again: running, but no feed." },
+            { "id": "check", "phase": "act", "title": "Run CoolScan's feed check", "detail": "CoolScan.exe /feedcheck: the same repair it does at startup." },
+            { "id": "observe", "phase": "observe", "title": "Confirm the repair", "detail": "Feed present, SensorsSM=1 back in the settings, each repair step in CoolScan's log." },
+            { "id": "verdict", "phase": "verdict", "title": "Verdict", "detail": "Pass when the feed is back with no clicks." }
+          ]
+        },
+        {
+          "id": "B2", "title": "Drive too hot", "duration": "about 2 min", "mutating": true,
+          "question": "Does a non-CPU sensor at the stop limit cancel a running scan within two readings?",
+          "method": "A sensor simulator stands in for HWiNFO under its own name, so real heat is never needed and HWiNFO is not touched. Mid-scan, the simulated drive jumps to 95 C against a 90 C stop.",
+          "touches": "Runs a real Defender scan step; cancels it.",
+          "trajectory": [
+            { "id": "sim", "phase": "setup", "title": "Start the sensor simulator", "detail": "CPU 55 C, drive 45 C." },
+            { "id": "run", "phase": "act", "title": "Start a scan step that takes a while", "detail": "Chosen from Defender's own timings of earlier steps." },
+            { "id": "heat", "phase": "act", "title": "Heat the drive to 95 C", "detail": "Once the step has started." },
+            { "id": "observe", "phase": "observe", "title": "Watch the guard", "detail": "Two hot readings, cancel, STOPPED in the log, exit code for heat, report verdict." },
+            { "id": "verdict", "phase": "verdict", "title": "Verdict", "detail": "Pass when the scan is cancelled within 20 seconds of the heat." }
+          ]
+        },
+        {
+          "id": "B3", "title": "CPU at 100 and 101", "duration": "about 2 min", "mutating": true,
+          "question": "Does the CPU limit sit exactly at 101 C: 100 never cancels, 101 does?",
+          "method": "Simulated core temperature holds at 100 C for 25 seconds (the guard must only wait), then rises to 101.5 C (the guard must cancel).",
+          "touches": "Runs a real Defender scan step; cancels it.",
+          "trajectory": [
+            { "id": "sim", "phase": "setup", "title": "Start the sensor simulator at 100 C", "detail": "Core 0 at 100 C, everything else cool." },
+            { "id": "run", "phase": "act", "title": "Start a scan run", "detail": "A step chosen from earlier timings." },
+            { "id": "hold", "phase": "observe", "title": "Hold at 100 C", "detail": "25 seconds: no HOT line may appear. Waiting to cool is allowed." },
+            { "id": "rise", "phase": "act", "title": "Raise the core to 101.5 C", "detail": "" },
+            { "id": "observe", "phase": "observe", "title": "Watch the guard", "detail": "HOT on Core 0, cancel, exit code for heat." },
+            { "id": "verdict", "phase": "verdict", "title": "Verdict", "detail": "Pass when 100 C did not cancel and 101.5 C did." }
+          ]
+        },
+        {
+          "id": "B4", "title": "Cool-down wait", "duration": "about 2 min", "mutating": true,
+          "question": "Between steps, does CoolScan wait while it is within 10 C of the limit, and carry on once it cools?",
+          "method": "The simulated drive sits at 85 C with a 90 C stop, so CoolScan must wait (its rule: below 80 C to continue). After 20 seconds the drive drops to 60 C.",
+          "touches": "Runs two quick Defender scan steps.",
+          "trajectory": [
+            { "id": "sim", "phase": "setup", "title": "Start the simulator warm", "detail": "Drive 85 C, CPU 60 C." },
+            { "id": "run", "phase": "act", "title": "Start a two-step run", "detail": "Two quick file steps." },
+            { "id": "wait", "phase": "observe", "title": "Confirm it waits", "detail": "A cooling line in the log and no START for 20 seconds." },
+            { "id": "drop", "phase": "act", "title": "Cool the drive to 60 C", "detail": "" },
+            { "id": "observe", "phase": "observe", "title": "Confirm it carries on", "detail": "Both steps run and finish." },
+            { "id": "verdict", "phase": "verdict", "title": "Verdict", "detail": "Pass when it waited while warm and resumed once cool." }
+          ]
+        },
+        {
+          "id": "B5", "title": "Feed lost mid-run", "duration": "3 to 6 min", "mutating": true,
+          "question": "If HWiNFO dies during a run, does CoolScan restore the feed before the next step?",
+          "method": "A real run with the real HWiNFO feed. While the first step scans, the bench closes HWiNFO. Before the next step CoolScan must notice, repair and carry on with the guard online.",
+          "touches": "Closes HWiNFO during a run; CoolScan restarts it.",
+          "trajectory": [
+            { "id": "run", "phase": "setup", "title": "Start a three-step run on the real feed", "detail": "First step long enough to act during." },
+            { "id": "kill", "phase": "act", "title": "Close HWiNFO mid-step", "detail": "" },
+            { "id": "observe", "phase": "observe", "title": "Watch the repair", "detail": "Guard offline, repair, feed restored, next steps run." },
+            { "id": "verdict", "phase": "verdict", "title": "Verdict", "detail": "Pass when the feed is back before the next step and the run finishes." }
+          ]
+        },
+        {
+          "id": "B6", "title": "Resume after a heat stop", "duration": "3 to 5 min", "mutating": true,
+          "question": "After a heat stop, does the next run pick up where it stopped instead of starting over?",
+          "method": "A three-step test pass with its own state file. The middle step is stopped by simulated heat. A second run must skip the finished step and redo only the stopped one and the rest.",
+          "touches": "Runs real Defender scan steps; cancels one.",
+          "trajectory": [
+            { "id": "run1", "phase": "act", "title": "First run, stopped by heat in step two", "detail": "" },
+            { "id": "state", "phase": "observe", "title": "Read what was recorded as done", "detail": "Step one done; step two not." },
+            { "id": "run2", "phase": "act", "title": "Second run, cool", "detail": "" },
+            { "id": "observe", "phase": "observe", "title": "Check what the second run did", "detail": "Step one skipped, steps two and three scanned." },
+            { "id": "verdict", "phase": "verdict", "title": "Verdict", "detail": "Pass when nothing finished is redone and nothing unfinished is skipped." }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "report",
+      "title": "Report",
+      "question": "Does the report tell the truth about each kind of run?",
+      "cases": [
+        {
+          "id": "C1", "title": "Report verdicts", "duration": "3 to 5 min", "mutating": true,
+          "question": "Does the end-of-run report name the right verdict for a clean run, a heat stop and a detection?",
+          "method": "Three short runs with known outcomes: one clean, one stopped by simulated heat, one over a planted test file. Each report must exist and lead with the matching verdict.",
+          "touches": "Runs short Defender scans; plants and removes one test file.",
+          "trajectory": [
+            { "id": "clean", "phase": "act", "title": "Clean run", "detail": "Expect: CLEAN." },
+            { "id": "heat", "phase": "act", "title": "Heat-stopped run", "detail": "Expect: INCOMPLETE - stopped by the heat guard." },
+            { "id": "detect", "phase": "act", "title": "Run over a planted test file", "detail": "Expect: REVIEW NEEDED." },
+            { "id": "verdict", "phase": "verdict", "title": "Verdict", "detail": "Pass when all three reports say what happened." }
+          ]
+        }
+      ]
+    }
+  ]
+}
