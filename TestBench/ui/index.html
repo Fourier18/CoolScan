@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test Bench</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="shell">
+  <nav class="cases" aria-label="Tests">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><use href="icon.svg#mark"/></svg>
+      <div>
+        <div class="brand-name">Test Bench</div>
+        <div class="brand-pack" id="packName">Loading…</div>
+      </div>
+    </div>
+    <div id="groups"></div>
+    <div class="nav-foot">
+      <div id="sysStatus" class="sys" role="status"></div>
+      <button class="quiet" id="quitBtn" type="button">Close the bench</button>
+    </div>
+  </nav>
+
+  <main class="stage" id="stage" tabindex="-1">
+    <div class="empty" id="welcome">
+      <h1>Pick a test on the left.</h1>
+      <p>Each test walks one path from setup to verdict and keeps the evidence for every step.</p>
+    </div>
+  </main>
+
+  <aside class="side" aria-label="Evidence and history">
+    <section class="evidence" id="evidence" aria-live="polite">
+      <h2>Evidence</h2>
+      <p class="hint">Select a step in the trajectory to see what it recorded.</p>
+    </section>
+    <section class="history">
+      <h2>Earlier runs</h2>
+      <ol id="history" class="runs"></ol>
+    </section>
+  </aside>
+</div>
+<div class="toast" id="toast" role="alert" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
