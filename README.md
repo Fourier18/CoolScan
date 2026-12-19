@@ -66,7 +66,7 @@ peak readings CPU 63 °C, SSD 74 °C, chipset 72 °C, GPU 55 °C. The guard neve
 
 ## Testing it
 
-A separate app, Test Bench, drives CoolScan through switches that leave the user's own pass alone:
+Test Bench (the `TestBench` folder in this repo) drives CoolScan through switches that leave the user's own pass alone:
 
 - `/plan <file>` writes the full step plan without scanning.
 - `/run` starts a windowless test run. The exit code is 0 clean, 2 detections, 3 heat stop, 4 stopped, 1 errors, 5 no temperature feed.
